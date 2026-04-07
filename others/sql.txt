@@ -1,0 +1,185 @@
+-- Create database
+CREATE DATABASE IF NOT EXISTS guidance_system;
+USE guidance_system;
+
+-- ============================================
+-- USERS TABLE
+-- ============================================
+CREATE TABLE users (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    student_id VARCHAR(50) UNIQUE,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    first_name VARCHAR(50) NOT NULL,
+    last_name VARCHAR(50) NOT NULL,
+    course VARCHAR(50),
+    year_level VARCHAR(20),
+    block VARCHAR(10),
+    role ENUM('student', 'admin') DEFAULT 'student',
+    guidance_status ENUM('pending', 'in_progress', 'completed', 'cancelled') DEFAULT 'pending',
+    last_interview_date DATE NULL,
+    interview_notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
+    
+    INDEX idx_student_course (course, year_level, block),
+    INDEX idx_student_status (guidance_status),
+    INDEX idx_student_email (email),
+    INDEX idx_student_id (student_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- SCHEDULES TABLE
+-- ============================================
+CREATE TABLE schedules (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    course VARCHAR(50) NOT NULL,
+    year_level VARCHAR(20) NOT NULL,
+    block VARCHAR(10) NOT NULL,
+    schedule_date DATE NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    counselor VARCHAR(100) NOT NULL DEFAULT 'Guidance Counselor',
+    room VARCHAR(50) NOT NULL DEFAULT 'Guidance Office',
+    max_students INT NOT NULL DEFAULT 30,
+    status ENUM('available', 'cancelled', 'completed') DEFAULT 'available',
+    created_by INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_schedule_date (schedule_date),
+    INDEX idx_schedule_course (course, year_level, block),
+    INDEX idx_schedule_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- APPOINTMENTS TABLE
+-- ============================================
+CREATE TABLE appointments (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    student_id INT NOT NULL,
+    schedule_id INT NOT NULL,
+    appointment_date DATE,
+    appointment_time TIME,
+    purpose VARCHAR(255),
+    status ENUM('pending', 'confirmed', 'completed', 'cancelled') DEFAULT 'pending',
+    attended BOOLEAN DEFAULT FALSE,
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL ON UPDATE CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE,
+    UNIQUE KEY unique_student_schedule (student_id, schedule_id),
+    INDEX idx_appointment_date (appointment_date),
+    INDEX idx_appointment_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- STUDENT STATUS HISTORY TABLE
+-- ============================================
+CREATE TABLE student_status_history (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    student_id INT NOT NULL,
+    old_status VARCHAR(20),
+    new_status VARCHAR(20) NOT NULL,
+    changed_by INT NOT NULL,
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_history_student (student_id),
+    INDEX idx_history_date (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- NOTIFICATIONS TABLE
+-- ============================================
+CREATE TABLE notifications (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    type VARCHAR(50) DEFAULT 'info',
+    message TEXT NOT NULL,
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_notifications_user (user_id, is_read),
+    INDEX idx_notifications_date (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- ACTIVITY LOGS TABLE
+-- ============================================
+CREATE TABLE activity_logs (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT,
+    action VARCHAR(100) NOT NULL,
+    details TEXT,
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_activity_user (user_id),
+    INDEX idx_activity_date (timestamp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- MASTER LISTS TABLE (for exported documentation)
+-- ============================================
+CREATE TABLE master_lists (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    list_name VARCHAR(255) NOT NULL,
+    course VARCHAR(50),
+    year_level VARCHAR(20),
+    block VARCHAR(10),
+    schedule_id INT,
+    file_format VARCHAR(10),
+    file_path VARCHAR(255),
+    created_by INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE SET NULL,
+    INDEX idx_master_lists_course (course, year_level, block)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- INSERT DEFAULT ADMIN USER ONLY
+-- ============================================
+-- Password: admin123 (hashed)
+INSERT INTO users (student_id, email, password, first_name, last_name, role) 
+VALUES ('ADMIN001', 'admin@olshco.edu.ph', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'System', 'Administrator', 'admin');
+
+
+
+
+
+
+
+
+
+
+-- Add email tracking to appointments table
+ALTER TABLE appointments ADD COLUMN email_sent BOOLEAN DEFAULT FALSE AFTER attended;
+ALTER TABLE appointments ADD COLUMN email_sent_at TIMESTAMP NULL AFTER email_sent;
+
+-- Create email_logs table for tracking all email communications
+CREATE TABLE IF NOT EXISTS email_logs (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NOT NULL,
+    appointment_id INT,
+    email_type VARCHAR(50) NOT NULL,
+    recipient_email VARCHAR(100) NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    status ENUM('sent', 'failed') DEFAULT 'sent',
+    error_message TEXT,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE SET NULL,
+    INDEX idx_email_logs_user (user_id),
+    INDEX idx_email_logs_date (sent_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
